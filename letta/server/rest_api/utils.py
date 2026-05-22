@@ -29,11 +29,13 @@ from letta.schemas.agent import AgentState
 from letta.schemas.enums import MessageRole
 from letta.schemas.letta_message import ToolReturn as LettaToolReturn
 from letta.schemas.letta_message_content import (
+    ImageContent,
     OmittedReasoningContent,
     ReasoningContent,
     RedactedReasoningContent,
     SummarizedReasoningContent,
     TextContent,
+    UrlImage,
 )
 from letta.schemas.llm_config import LLMConfig
 from letta.schemas.message import ApprovalCreate, Message, MessageCreate, ToolReturn
@@ -780,14 +782,31 @@ def get_user_message_from_chat_completions_request(completion_request: Completio
         logger.error(f"The last message does not have a `user` role: {messages}")
         raise HTTPException(status_code=400, detail="'messages[-1].role' must be a 'user'")
 
-    input_message = messages[-1]
-    if not isinstance(input_message["content"], str):
-        logger.error(f"The input message does not have valid content: {input_message}")
-        raise HTTPException(status_code=400, detail="'messages[-1].content' must be a 'string'")
-
     for message in reversed(messages):
         if message["role"] == "user":
-            return [MessageCreate(role=MessageRole.user, content=[TextContent(text=message["content"])])]
+            raw_content = message["content"]
+            if isinstance(raw_content, str):
+                letta_content = [TextContent(text=raw_content)]
+            elif isinstance(raw_content, list):
+                # Normalise OpenAI content-part list to Letta types.
+                # Supported: {"type": "text", "text": "..."} and
+                #            {"type": "image_url", "image_url": {"url": "..."}}
+                letta_content = []
+                for part in raw_content:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "text":
+                        letta_content.append(TextContent(text=part.get("text", "")))
+                    elif part.get("type") == "image_url":
+                        image_url_obj = part.get("image_url", {})
+                        url = image_url_obj.get("url", "") if isinstance(image_url_obj, dict) else str(image_url_obj)
+                        letta_content.append(ImageContent(source=UrlImage(url=url)))
+                if not letta_content:
+                    raise HTTPException(status_code=400, detail="'messages[-1].content' contained no recognised content parts.")
+            else:
+                logger.error(f"The input message does not have valid content: {message}")
+                raise HTTPException(status_code=400, detail="'messages[-1].content' must be a string or a list of content parts.")
+            return [MessageCreate(role=MessageRole.user, content=letta_content)]
 
 
 # ============================================================================
