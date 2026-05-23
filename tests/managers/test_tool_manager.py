@@ -1792,6 +1792,39 @@ async def test_update_default_requires_approval(server: SyncServer, bash_tool, d
     assert updated_tool.default_requires_approval == True
 
 
+async def test_update_unrelated_field_does_not_clobber_enable_parallel_execution(
+    server: SyncServer, default_user
+):
+    """Regression test for https://github.com/letta-ai/letta/issues/3302.
+
+    PATCH /tools with only an unrelated field (e.g. description) must NOT reset
+    enable_parallel_execution to False.  Before the fix, ToolUpdate defaulted
+    enable_parallel_execution to False, so model_dump(exclude_none=True) always
+    included the field and overwrote any previously-enabled parallel execution.
+    """
+    source_code = """
+def my_par_tool(x: str) -> str:
+    '''A tool for testing parallel execution.'''
+    return x
+"""
+    from letta.schemas.tool import ToolCreate
+
+    # Create a tool with parallel execution explicitly enabled.
+    tool = ToolCreate(source_code=source_code, enable_parallel_execution=True)
+    created = await server.tool_manager.create_or_update_tool_async(tool, actor=default_user)
+    assert created.enable_parallel_execution is True, "Precondition: tool created with parallel execution enabled"
+
+    # PATCH with only a description change — should NOT touch enable_parallel_execution.
+    patch = ToolUpdate(description="Updated description only")
+    await server.tool_manager.update_tool_by_id_async(created.id, patch, actor=default_user)
+
+    updated = await server.tool_manager.get_tool_by_id_async(created.id, actor=default_user)
+    assert updated.description == "Updated description only"
+    assert updated.enable_parallel_execution is True, (
+        "enable_parallel_execution must not be reset by a PATCH that does not include it"
+    )
+
+
 # ======================================================================================================================
 # ToolManager Schema tests
 # ======================================================================================================================
