@@ -201,12 +201,13 @@ class ToolUpdate(LettaBase):
     npm_requirements: list[NpmRequirement] | None = Field(None, description="Optional list of npm packages required by this tool.")
     metadata_: Optional[Dict[str, Any]] = Field(None, description="A dictionary of additional metadata for the tool.")
     default_requires_approval: Optional[bool] = Field(None, description="Whether or not to require approval before executing this tool.")
+    # Default must be None (not False) so that a PATCH that omits this field does not
+    # silently overwrite a previously-enabled True value.  update_tool_by_id_async uses
+    # model_dump(exclude_none=True) — False != None, so False would always be serialised
+    # and applied even when the caller never sent the field.
+    # See https://github.com/letta-ai/letta/issues/3302
     enable_parallel_execution: Optional[bool] = Field(
-        None,
-        description=(
-            "If set to True, then this tool will potentially be executed concurrently with other tools. "
-            "None (default) means 'leave the existing value unchanged' when used in a PATCH update."
-        ),
+        None, description="If set to True, then this tool will potentially be executed concurrently with other tools."
     )
     # name: Optional[str] = Field(None, description="The name of the tool (must match the JSON schema name and source code function name).")
 
