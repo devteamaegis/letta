@@ -137,14 +137,24 @@ class AsyncToolSandboxBase(ABC):
         schema_code = None
 
         if self.tool.args_json_schema:
+            # Normalise the schema: inject a "title" if absent so that both
+            # generators (datamodel-code-generator via add_imports_and_pydantic_schemas_for_args
+            # and the Pydantic-create path via generate_model_from_args_json_schema) agree
+            # on the class name.  Without a title, datamodel-code-generator defaults to
+            # "Model" while generate_model_from_args_json_schema defaults to "DynamicModel",
+            # causing a NameError at sandbox execution time.  See letta-ai/letta#3319.
+            args_schema_normalized = dict(self.tool.args_json_schema)
+            if "title" not in args_schema_normalized:
+                args_schema_normalized["title"] = "ToolArgs"
+
             # Add schema code if available
-            schema_code = add_imports_and_pydantic_schemas_for_args(self.tool.args_json_schema)
+            schema_code = add_imports_and_pydantic_schemas_for_args(args_schema_normalized)
             if "from __future__ import annotations" in schema_code:
                 schema_code = schema_code.replace("from __future__ import annotations", "").lstrip()
                 future_import = True
 
             # Initialize arguments
-            args_schema = generate_model_from_args_json_schema(self.tool.args_json_schema)
+            args_schema = generate_model_from_args_json_schema(args_schema_normalized)
             tool_args = f"args_object = {args_schema.__name__}(**{self.args})\n"
             for param in self.args:
                 tool_args += f"{param} = args_object.{param}\n"
