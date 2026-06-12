@@ -925,3 +925,25 @@ def test_enable_strict_mode_does_not_mutate_original():
     # Result should be different
     assert result["strict"] is True
     assert len(result["parameters"]["required"]) == 1
+
+
+def test_pep604_optional_annotation_schema():
+    """PEP 604 unions (`int | None`) must be treated like Optional[int]."""
+    from letta.functions.schema_generator import generate_schema
+
+    def my_tool(city: str, units: int | None = None) -> str:
+        """Look up the weather.
+
+        Args:
+            city (str): The city to look up.
+            units (int | None): Optional unit code.
+        """
+        return city
+
+    schema = generate_schema(my_tool)
+    props = schema["parameters"]["properties"]
+    # The optional inner type should be unwrapped to its JSON schema type.
+    assert props["units"]["type"] == "integer", props["units"]
+    # An optional param without a usable default must not be marked required.
+    assert "units" not in schema["parameters"]["required"], schema["parameters"]["required"]
+    assert "city" in schema["parameters"]["required"]

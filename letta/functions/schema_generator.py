@@ -1,4 +1,5 @@
 import inspect
+import types
 from typing import Any, Dict, List, Optional, Tuple, Type, Union, get_args, get_origin
 
 from docstring_parser import parse
@@ -60,10 +61,13 @@ def validate_google_style_docstring(function):
 
 
 def is_optional(annotation):
-    # Check if the annotation is a Union
-    if getattr(annotation, "__origin__", None) is Union:
+    # Check if the annotation is a Union. This covers both the typing form
+    # (typing.Optional[T] / typing.Union[T, None], whose origin is typing.Union)
+    # and the PEP 604 form (T | None, whose origin is types.UnionType).
+    origin = get_origin(annotation)
+    if origin is Union or origin is getattr(types, "UnionType", None):
         # Check if None is one of the options in the Union
-        return type(None) in annotation.__args__
+        return type(None) in get_args(annotation)
     return False
 
 
